@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -55,4 +54,870 @@ body {
 
 .btn {
     border: none;
-    padding: 
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-go {
+    background: #0d6efd;
+    color: white;
+}
+
+.btn-gps {
+    background: #198754;
+    color: white;
+}
+
+.btn-filter {
+    background: #6c757d;
+    color: white;
+}
+
+/* FILTER WINDOW */
+
+.filter-popup {
+    display: none;
+    position: absolute;
+    top: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: white;
+    padding: 16px;
+    border-radius: 10px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    z-index: 2000;
+    width: 300px;
+    max-height: 70vh;
+    overflow: auto;
+}
+
+/* STATISTICS */
+
+.statbox {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: white;
+    padding: 12px 16px;
+    border-radius: 10px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.25);
+    font-size: 14px;
+    line-height: 1.6;
+    z-index: 1000;
+    min-width: 320px;
+    text-align: center;
+}
+
+/* POPUP */
+
+.popup-content {
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.leaflet-popup-content .gmaps-btn {
+    display: inline-block;
+    padding: 8px 14px;
+    background: #0d6efd;
+    color: white !important;
+    text-decoration: none;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* TOOLTIP */
+
+.bridge-label {
+    font-size: 12px;
+    font-weight: bold;
+    background: white;
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+/* MOBILE */
+
+@media (max-width:600px) {
+
+    .topbar {
+        top: 5px;
+        padding: 6px 8px;
+        gap: 6px;
+        border-radius: 8px;
+        max-width: calc(100% - 16px);
+    }
+
+    .select2-container {
+        width: 200px !important;
+        font-size: 13px;
+    }
+
+    .btn {
+        padding: 6px 8px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .leaflet-top.leaflet-left {
+        margin-top: 60px;
+    }
+
+    .statbox {
+        font-size: 12px;
+        min-width: 280px;
+        bottom: 10px;
+        padding: 10px;
+    }
+
+    #map {
+        height: 90vh;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<!-- TOPBAR -->
+
+<div class="topbar">
+
+    <select id="bridgeSelect"></select>
+
+    <button class="btn btn-go" onclick="focusBridge()">
+        GO
+    </button>
+
+    <button class="btn btn-gps" onclick="locateUser()">
+        Posisi Saat Ini
+    </button>
+
+    <button class="btn btn-filter" onclick="toggleFilter()">
+        Filter
+    </button>
+
+</div>
+
+
+<!-- FILTER -->
+
+<div class="filter-popup" id="filterBox">
+
+    <b>Filter PPK</b>
+    <div id="ppkList"></div>
+
+    <br>
+
+    <b>Filter NK S2 2025</b>
+    <div id="nkList"></div>
+
+    <br>
+
+    <button class="btn btn-go" onclick="applyFilter()">
+        Terapkan
+    </button>
+
+    <button class="btn btn-filter" onclick="resetFilter()">
+        Reset
+    </button>
+
+</div>
+
+
+<!-- MAP -->
+
+<div id="map"></div>
+
+
+<!-- STATISTICS -->
+
+<div class="statbox" id="statBox">
+    Memuat data...
+</div>
+
+
+<!-- JAVASCRIPT LIBRARIES -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
+
+<script>
+
+/* =====================================
+   LIBRARY VALIDATION
+===================================== */
+
+if (typeof L === "undefined") {
+
+    document.getElementById("statBox").innerHTML =
+    "Gagal memuat Leaflet. Periksa koneksi internet.";
+
+    throw new Error("Leaflet tidak berhasil dimuat.");
+
+}
+
+if (typeof L.markerClusterGroup !== "function") {
+
+    document.getElementById("statBox").innerHTML =
+    "Gagal memuat MarkerCluster. Periksa CDN library.";
+
+    throw new Error("MarkerCluster tidak berhasil dimuat.");
+
+}
+
+if (typeof XLSX === "undefined") {
+
+    document.getElementById("statBox").innerHTML =
+    "Gagal memuat library pembaca Excel.";
+
+    throw new Error("XLSX tidak berhasil dimuat.");
+
+}
+
+
+/* =====================================
+   MAP INITIALIZATION
+===================================== */
+
+var map = L.map('map').setView([-8.6,115.2],10);
+
+L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {
+        attribution: '© OpenStreetMap'
+    }
+).addTo(map);
+
+
+/* =====================================
+   MARKER CLUSTER
+===================================== */
+
+var clusterGroup = L.markerClusterGroup({
+    maxClusterRadius: 25
+});
+
+map.addLayer(clusterGroup);
+
+
+/* =====================================
+   BRIDGE ICON
+===================================== */
+
+var bridgeIcon = L.icon({
+
+    iconUrl: "bridge.png",
+
+    iconSize: [40,40],
+
+    iconAnchor: [20,40],
+
+    popupAnchor: [0,-35]
+
+});
+
+
+/* =====================================
+   GLOBAL VARIABLES
+===================================== */
+
+var bridgeMarkers = {};
+
+var markerObjects = [];
+
+var rowsData = [];
+
+var userMarker = null;
+
+
+/* =====================================
+   LOAD EXCEL DATABASE
+===================================== */
+
+fetch('Data Jembatan.xlsx')
+
+.then(res => {
+
+    if (!res.ok) {
+
+        throw new Error(
+            'HTTP ' + res.status +
+            ' - File Data Jembatan.xlsx tidak ditemukan.'
+        );
+
+    }
+
+    return res.arrayBuffer();
+
+})
+
+.then(data => {
+
+    var workbook = XLSX.read(data);
+
+    if (!workbook.SheetNames.length) {
+        throw new Error("Sheet Excel tidak ditemukan.");
+    }
+
+    var sheet = workbook.Sheets[workbook.SheetNames[0]];
+
+    rowsData = XLSX.utils.sheet_to_json(sheet);
+
+    if (!rowsData.length) {
+        throw new Error("Database Excel kosong.");
+    }
+
+    initUI(rowsData);
+
+    loadBridges(rowsData);
+
+    updateSummary(markerObjects);
+
+    console.log("Database berhasil dimuat.");
+
+    console.log("Jumlah data:", rowsData.length);
+
+    console.log("Jumlah marker:", markerObjects.length);
+
+})
+
+.catch(err => {
+
+    console.error("DATABASE ERROR:", err);
+
+    document.getElementById("statBox").innerHTML =
+    "<b>Gagal memuat database jembatan</b><br>" +
+    err.message;
+
+});
+
+
+/* =====================================
+   INITIALIZE UI
+===================================== */
+
+function initUI(rows) {
+
+    $('#bridgeSelect').empty();
+
+    $("#ppkList").empty();
+
+    $("#nkList").empty();
+
+    var ppkSet = new Set();
+
+    var nkSet = new Set();
+
+
+    rows.forEach(r => {
+
+        if (r.Nama_Jembatan) {
+
+            $('#bridgeSelect').append(
+                new Option(
+                    r.Nama_Jembatan,
+                    r.Nama_Jembatan
+                )
+            );
+
+        }
+
+        ppkSet.add(String(r.PPK || "").trim());
+
+        nkSet.add(String(r["NK S2 2025"] || "").trim());
+
+    });
+
+
+    $('#bridgeSelect').select2({
+
+        placeholder: "Cari Nama Jembatan",
+
+        allowClear: true
+
+    });
+
+
+    ppkSet.forEach(v => {
+
+        $("#ppkList").append(
+
+            $('<label>').append(
+
+                $('<input>', {
+                    type: 'checkbox',
+                    value: v
+                }),
+
+                document.createTextNode(" " + v)
+
+            ),
+
+            $('<br>')
+
+        );
+
+    });
+
+
+    nkSet.forEach(v => {
+
+        $("#nkList").append(
+
+            $('<label>').append(
+
+                $('<input>', {
+                    type: 'checkbox',
+                    value: v
+                }),
+
+                document.createTextNode(" " + v)
+
+            ),
+
+            $('<br>')
+
+        );
+
+    });
+
+}
+
+
+/* =====================================
+   LOAD BRIDGE MARKERS
+===================================== */
+
+function loadBridges(rows) {
+
+    clusterGroup.clearLayers();
+
+    markerObjects = [];
+
+    bridgeMarkers = {};
+
+
+    rows.forEach(function(row) {
+
+        var lat = parseFloat(row.Koordinat_Y);
+
+        var lng = parseFloat(row.Koordinat_X);
+
+
+        if (!Number.isFinite(lat) ||
+            !Number.isFinite(lng) ||
+            lat < -90 || lat > 90 ||
+            lng < -180 || lng > 180) {
+
+            return;
+
+        }
+
+
+        var marker = L.marker([lat,lng], {
+
+            icon: bridgeIcon
+
+        });
+
+
+        marker.rowData = row;
+
+
+        marker.bindTooltip(row.Nama_Jembatan || "Jembatan", {
+
+            permanent: false,
+
+            direction: "top",
+
+            className: "bridge-label"
+
+        });
+
+
+        marker.bindPopup(generatePopup(row));
+
+
+        clusterGroup.addLayer(marker);
+
+        markerObjects.push(marker);
+
+
+        if (row.Nama_Jembatan) {
+
+            bridgeMarkers[row.Nama_Jembatan] = marker;
+
+        }
+
+    });
+
+}
+
+
+/* =====================================
+   POPUP INFORMATION
+===================================== */
+
+function generatePopup(row) {
+
+    var gmaps =
+    `https://www.google.com/maps?q=${row.Koordinat_Y},${row.Koordinat_X}`;
+
+
+    return `
+
+    <div class="popup-content">
+
+        <b style="font-size:16px">
+            ${row.Nama_Jembatan || "-"}
+        </b>
+
+        <br><br>
+
+        No. Jbt : ${row.No_Jbt || "-"}<br>
+
+        Tahun Bangun : ${row["Tahun Bangun"] || "-"}<br>
+
+        Panjang (m) : ${row["Panjang (m)"] || "-"}<br>
+
+        Lebar Jembatan (m) :
+        ${row["Lebar Jembatan (m)"] || "-"}<br>
+
+        Lebar Lajur Lalin (m) :
+        ${row["Lebar Lajur Lalin (m)"] || "-"}<br>
+
+        Jml Bentang : ${row["Jml Bentang"] || "-"}<br>
+
+        Tipe Bang. Atas :
+        ${row["Tipe Bang. Atas"] || "-"}<br>
+
+        NK S2 2025 : ${row["NK S2 2025"] || "-"}<br>
+
+        Ruas Jalan : ${row["Ruas Jalan"] || "-"}<br>
+
+        PPK : ${row.PPK || "-"}<br><br>
+
+        <a href="${gmaps}"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="gmaps-btn">
+
+            Open GMaps
+
+        </a>
+
+    </div>
+
+    `;
+
+}
+
+
+/* =====================================
+   SUMMARY STATISTICS
+===================================== */
+
+function updateSummary(markers) {
+
+    var total = 0;
+
+    var panjang = 0;
+
+    var nkCount = {
+        1: 0,
+        2: 0,
+        3: 0,
+        4: 0
+    };
+
+    var nkLength = {
+        1: 0,
+        2: 0,
+        3: 0,
+        4: 0
+    };
+
+
+    markers.forEach(m => {
+
+        var r = m.rowData;
+
+        total++;
+
+        var p = parseFloat(r["Panjang (m)"]) || 0;
+
+        panjang += p;
+
+
+        var nk = parseInt(r["NK S2 2025"]);
+
+        if (nk >= 1 && nk <= 4) {
+
+            nkCount[nk]++;
+
+            nkLength[nk] += p;
+
+        }
+
+    });
+
+
+    document.getElementById("statBox").innerHTML = `
+
+        Jumlah total jembatan :
+        <b>${total}</b> buah |
+
+        Total panjang :
+        <b>${panjang.toFixed(0)}</b> m
+
+        <br>
+
+        NK1 : ${nkCount[1]} buah |
+        ${nkLength[1].toFixed(0)} m
+
+        <br>
+
+        NK2 : ${nkCount[2]} buah |
+        ${nkLength[2].toFixed(0)} m
+
+        <br>
+
+        NK3 : ${nkCount[3]} buah |
+        ${nkLength[3].toFixed(0)} m
+
+        <br>
+
+        NK4 : ${nkCount[4]} buah |
+        ${nkLength[4].toFixed(0)} m
+
+    `;
+
+}
+
+
+/* =====================================
+   APPLY FILTER
+===================================== */
+
+function applyFilter() {
+
+    var ppk = [];
+
+    var nk = [];
+
+
+    $("#ppkList input:checked").each(function() {
+
+        ppk.push(String(this.value).trim());
+
+    });
+
+
+    $("#nkList input:checked").each(function() {
+
+        nk.push(String(this.value).trim());
+
+    });
+
+
+    clusterGroup.clearLayers();
+
+    var aktif = [];
+
+
+    markerObjects.forEach(function(marker) {
+
+        var r = marker.rowData;
+
+        var ppkValue = String(r.PPK || "").trim();
+
+        var nkValue = String(r["NK S2 2025"] || "").trim();
+
+
+        if (
+
+            (ppk.length === 0 || ppk.includes(ppkValue))
+
+            &&
+
+            (nk.length === 0 || nk.includes(nkValue))
+
+        ) {
+
+            clusterGroup.addLayer(marker);
+
+            aktif.push(marker);
+
+        }
+
+    });
+
+
+    updateSummary(aktif);
+
+    document.getElementById("filterBox").style.display = "none";
+
+}
+
+
+/* =====================================
+   RESET FILTER
+===================================== */
+
+function resetFilter() {
+
+    $("#ppkList input").prop("checked",false);
+
+    $("#nkList input").prop("checked",false);
+
+
+    clusterGroup.clearLayers();
+
+
+    markerObjects.forEach(m => {
+
+        clusterGroup.addLayer(m);
+
+    });
+
+
+    updateSummary(markerObjects);
+
+}
+
+
+/* =====================================
+   TOGGLE FILTER WINDOW
+===================================== */
+
+function toggleFilter() {
+
+    var f = document.getElementById("filterBox");
+
+    f.style.display =
+
+        f.style.display === "block"
+
+        ? "none"
+
+        : "block";
+
+}
+
+
+/* =====================================
+   SEARCH BRIDGE
+===================================== */
+
+function focusBridge() {
+
+    var name = $('#bridgeSelect').val();
+
+    if (bridgeMarkers[name]) {
+
+        map.setView(
+
+            bridgeMarkers[name].getLatLng(),
+
+            17
+
+        );
+
+
+        bridgeMarkers[name].openPopup();
+
+    }
+
+}
+
+
+/* =====================================
+   USER GPS LOCATION
+===================================== */
+
+function locateUser() {
+
+    map.locate({
+
+        setView: true,
+
+        maxZoom: 17
+
+    });
+
+}
+
+
+map.on('locationfound', function(e) {
+
+    if (userMarker) {
+
+        map.removeLayer(userMarker);
+
+    }
+
+
+    userMarker = L.marker(e.latlng)
+
+        .addTo(map)
+
+        .bindPopup("Posisi Anda")
+
+        .openPopup();
+
+});
+
+
+map.on('locationerror', function(e) {
+
+    alert("Gagal mendapatkan posisi GPS: " + e.message);
+
+});
+
+
+/* =====================================
+   BRIDGE TOOLTIP ON ZOOM
+===================================== */
+
+map.on('zoomend', function() {
+
+    var zoom = map.getZoom();
+
+
+    markerObjects.forEach(function(marker) {
+
+        if (zoom >= 15) {
+
+            marker.openTooltip();
+
+        } else {
+
+            marker.closeTooltip();
+
+        }
+
+    });
+
+});
+
+
+console.log("Aplikasi Peta Aset Jembatan siap.");
+
+</script>
+
+</body>
+</html>
+```
